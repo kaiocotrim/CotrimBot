@@ -86,16 +86,17 @@ test("usa multipart sem definir Content-Type manualmente", async () => {
   assert.equal(new Headers(requests[0].init.headers).has("content-type"), false);
 });
 
-test("retorna Blob e undefined para mídia e respostas 204", async () => {
+test("retorna mídia e encaminha a confirmação da exclusão", async () => {
   const { client, requests } = mockedClient([
     new Response(new Blob(["conteúdo"], { type: "image/png" })),
-    new Response(null, { status: 204 }),
+    Response.json({ contactId: 2, operationId: "delete", lastDeletedId: 9 }),
   ]);
   const media = await client.messages.media(9);
   assert.ok(media instanceof Blob);
   assert.equal(await media.text(), "conteúdo");
   assert.equal(requests[0].url, "https://api.example.test/api/messages/9/media");
-  assert.equal(await client.contacts.delete(2), undefined);
+  assert.deepEqual(await client.contacts.delete(2, "excluir"), { contactId: 2, operationId: "delete", lastDeletedId: 9 });
+  assert.deepEqual(JSON.parse(requests[1].init.body), { confirmation: "excluir" });
 });
 
 test("solicita download e suporta Range em mídia de conversa interna", async () => {

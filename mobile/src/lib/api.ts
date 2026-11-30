@@ -64,6 +64,10 @@ export class Api {
     return response;
   }
 
+  eraseContact(id: number, entire: boolean, confirmation: string) {
+    return this.request<void>(`/contacts/${id}${entire ? '' : '/messages'}`, { method: 'DELETE', body: JSON.stringify({ confirmation }) });
+  }
+
   async signIn(email: string, password: string): Promise<{ token: string; session: Session }> {
     const response = await this.fetch('/auth/sign-in/email', {
       method: 'POST', body: JSON.stringify({ email: email.trim(), password }),

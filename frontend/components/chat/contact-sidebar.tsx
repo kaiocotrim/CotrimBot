@@ -108,7 +108,7 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
   const [showNotifications, setShowNotifications] = useState(false);
   const [companyBrand, setCompanyBrand] = useState<{ name: string; logo: string | null } | null>(null);
   const [showSavedContacts, setShowSavedContacts] = useState(false);
-  const [savedContacts, setSavedContacts] = useState<Contact[]>([]);
+  const savedContacts = useMemo(() => contacts.filter(contact => contact.isSaved && !contact.isGroup), [contacts]);
   const [savedQuery, setSavedQuery] = useState("");
   const [savedLoading, setSavedLoading] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
@@ -330,7 +330,7 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
     setSavedLoading(true);
     setSavedError(null);
     try {
-      setSavedContacts(await onLoadSavedContacts());
+      await onLoadSavedContacts();
     } catch (loadError) {
       setSavedError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os contatos salvos");
     } finally {
@@ -393,7 +393,7 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
     setSavedActionError(null);
     try {
       const name = `${newContactFirstName.trim()} ${newContactLastName.trim()}`.trim();
-      setSavedContacts(await onSaveContact(name, normalizedNewPhone.phone, selectedCompanyId === "__none__" ? "" : newContactCompany.trim(), newContactJobTitle.trim(), !sharedContactDraft));
+      await onSaveContact(name, normalizedNewPhone.phone, selectedCompanyId === "__none__" ? "" : newContactCompany.trim(), newContactJobTitle.trim(), !sharedContactDraft);
       setSavedError(null);
       setNewContactFirstName("");
       setNewContactLastName("");

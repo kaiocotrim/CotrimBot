@@ -4,6 +4,7 @@
 export type ContactPresence = "composing" | "recording";
 
 export type Contact = {
+  lastDeletedId?: number;
   id: number;
   name: string;
   companyName?: string | null;

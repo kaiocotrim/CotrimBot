@@ -27,8 +27,8 @@ export async function editMessage(messageId: number, text: string) {
 }
 
 // Busca os contatos e adiciona o avatar quando ele estiver disponível.
-export async function getContacts(): Promise<Contact[]> {
-  const response = await fetch(`${API_URL}/contacts`, { credentials: "include" });
+export async function getContacts(includeDeletionState = false): Promise<Contact[]> {
+  const response = await fetch(`${API_URL}/contacts${includeDeletionState ? "?includeDeletionState=1" : ""}`, { credentials: "include", cache: "no-store" });
   return parseResponse<Contact[]>(response, "Erro ao buscar contatos");
 }
 
@@ -330,4 +330,12 @@ export async function sendMedia(
   }
 
   return response.json();
+}
+
+export async function eraseContactData(id: number, entire: boolean, confirmation: string) {
+  const response = await fetch(`${API_URL}/contacts/${id}${entire ? "" : "/messages"}`, {
+    method: "DELETE", credentials: "include", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmation }),
+  });
+  return parseResponse<{ contactId: number; operationId: string; lastDeletedId: number }>(response, "Não foi possível concluir a exclusão.");
 }

@@ -1122,3 +1122,35 @@ for (const width of [320, 480, 1280]) {
     expect(runtimeErrors).toEqual([]);
   });
 }
+
+for (const entire of [false, true]) {
+  const title = entire ? "Apagar contato" : "Apagar conversa";
+  test(`exclusão com confirmação exata - ${title}`, async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Contato de teste", exact: true }).click();
+    await page.getByRole("button", { name: "Informações do contato", exact: true }).click();
+    if (entire) await page.getByRole("button", { name: "Editar contato", exact: true }).click();
+    const trigger = page.getByRole("button", { name: title, exact: true });
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: title });
+    const confirm = dialog.getByRole("button", { name: title });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("textbox").fill("Excluir");
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancelar" }).click();
+    await expect(dialog).toBeHidden();
+    await trigger.click();
+    await expect(dialog.getByRole("textbox")).toHaveValue("");
+    await dialog.getByRole("textbox").fill("excluir");
+    await expect(confirm).toBeEnabled();
+    await page.route(entire ? "**/contacts/1" : "**/contacts/1/messages", async route => {
+      expect(route.request().method()).toBe("DELETE");
+      expect(route.request().postDataJSON()).toEqual({ confirmation: "excluir" });
+      await route.fulfill({ json: { contactId: 1, operationId: "test", lastDeletedId: 1 } });
+    });
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("complementary", { name: "Informações do contato" })).toBeHidden();
+  });
+}

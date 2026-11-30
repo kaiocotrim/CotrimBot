@@ -103,6 +103,20 @@ export function useNotifications({ selectedContactId, onOpenContact, onOpenInter
       }
     }
 
+    let refreshVersion = 0;
+    async function refreshNotifications() {
+      const version = ++refreshVersion;
+      try {
+        const result = await getNotifications();
+        if (version === refreshVersion) {
+          setNotifications(result.notifications);
+          setUnreadCount(result.unreadCount);
+        }
+      } catch (error) { console.error(error); }
+    }
+    socket.on("contact_deleted", refreshNotifications);
+    socket.on("conversation_deleted", refreshNotifications);
+    socket.on("connect", refreshNotifications);
     socket.on("notification_created", handleCreated);
     function handleNotificationsRead(data: { ids?: unknown }) {
       const ids = new Set(Array.isArray(data?.ids) ? data.ids.filter((id): id is number => typeof id === "number") : []);
@@ -120,6 +134,10 @@ export function useNotifications({ selectedContactId, onOpenContact, onOpenInter
     socket.on("notifications_read", handleNotificationsRead);
     socket.on("notifications_read_all", handleAllNotificationsRead);
     return () => {
+      refreshVersion++;
+      socket.off("contact_deleted", refreshNotifications);
+      socket.off("conversation_deleted", refreshNotifications);
+      socket.off("connect", refreshNotifications);
       socket.off("notification_created", handleCreated);
       socket.off("notifications_read", handleNotificationsRead);
       socket.off("notifications_read_all", handleAllNotificationsRead);

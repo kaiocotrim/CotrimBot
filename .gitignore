@@ -39,3 +39,5 @@ backend/.sac-test-backups/
 # Sistema
 .DS_Store
 Thumbs.db
+
+.deletion-state/

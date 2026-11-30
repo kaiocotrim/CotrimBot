@@ -1,3 +1,4 @@
+import { predatesDeletion, wasDeleted } from "../services/contact-deletion.service.js";
 import type { Request, Response } from "express";
 import { processBotMessage } from "../services/bot-runtime.service.js";
 import { recordMessageReceipt } from "../services/message-receipts.service.js";
@@ -540,6 +541,7 @@ export async function whatsappWebhook(req: Request, res: Response) {
     });
   }
 
+  if (await wasDeleted(externalId) || await predatesDeletion(phone, messageTimestamp)) return res.status(200).json({ received: true });
   const existingContact = await prisma.contact.findUnique({ where: { phone } });
   let name = existingContact?.name ?? phone;
   if (isGroup && !existingContact) {

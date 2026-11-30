@@ -1,5 +1,6 @@
 "use client";
 
+import { DeleteContactAction, type EraseContact } from "./delete-contact-action";
 import headerStyles from "./contact-info-header.module.css";
 
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
@@ -90,6 +91,7 @@ export function ContactInfoPanel({
   contact,
   onClose,
   onSearch,
+  onErase,
   onRenameContact,
   onSetContactAssignment,
   onSetContactPriority,
@@ -100,6 +102,7 @@ export function ContactInfoPanel({
   contact: Contact;
   onClose: () => void;
   onSearch: () => void;
+  onErase: EraseContact;
   onRenameContact: (contactId: number, name: string, companyName?: string, jobTitle?: string, phone?: string) => Promise<void>;
   onSetContactAssignment: (contactId: number, assignedUserIds: string[]) => Promise<void>;
   onSetContactPriority: (contactId: number, priority: NonNullable<Contact["priority"]>) => Promise<void>;
@@ -620,6 +623,7 @@ export function ContactInfoPanel({
               />
               <span className="mt-1 block text-[11px] text-zinc-500">Inclua o código do país e o DDD.</span>
             </label>}
+            <DeleteContactAction onErase={onErase} key={contact.id} id={contact.id} entire />
             {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
             <div className="flex justify-end gap-2">
               <button
@@ -891,6 +895,7 @@ export function ContactInfoPanel({
           </button>
         )}
 
+        <DeleteContactAction onErase={onErase} key={contact.id} id={contact.id} />
         <button
           type="button"
           onClick={onSearch}

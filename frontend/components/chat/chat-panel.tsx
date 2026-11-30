@@ -7,6 +7,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Avatar } from "@/components/chat/avatar";
 import { ChatHeader, SidebarMenuButton } from "@/components/chat/chat-header";
 import { EmptyChatAnimation } from "@/components/chat/empty-chat-animation";
+import type { EraseContact } from "./delete-contact-action";
 import { ContactInfoPanel } from "@/components/chat/contact-info-panel";
 import { ParticipantInfoPanel, type ParticipantProfile } from "@/components/chat/participant-info-panel";
 import { MessageComposer, type MessageComposerHandle } from "@/components/chat/message-composer";
@@ -56,6 +57,7 @@ type ChatPanelProps = {
   onSaveContact: (name: string, phone: string, companyName: string, jobTitle?: string) => Promise<Contact[]>;
   onSaveSharedContact: (name: string, phone: string) => Promise<void>;
   onMessageSharedContact: (name: string, phone: string) => Promise<void>;
+  onErase: EraseContact;
   onRenameContact: (contactId: number, name: string, companyName?: string, jobTitle?: string, phone?: string) => Promise<void>;
   onSetContactAssignment: (contactId: number, assignedUserIds: string[]) => Promise<void>;
   onSetContactPriority: (contactId: number, priority: NonNullable<Contact["priority"]>) => Promise<void>;
@@ -97,6 +99,7 @@ export function ChatPanel({
   onSaveContact,
   onSaveSharedContact,
   onMessageSharedContact,
+  onErase,
   onRenameContact,
   onSetContactAssignment,
   onSetContactPriority,
@@ -740,6 +743,7 @@ export function ChatPanel({
               contact={contact}
               onSetContactAssignment={onSetContactAssignment}
               onSetContactPriority={onSetContactPriority}
+              onErase={onErase}
               onRenameContact={onRenameContact}
               onCloseWithBot={onCloseWithBot}
               onStartConversation={startParticipantConversation}

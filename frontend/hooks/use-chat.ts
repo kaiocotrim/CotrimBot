@@ -3,9 +3,10 @@
 import { socket } from "@/lib/socket";
 import { messageMediaUrl } from "@/lib/media-library-api";
 import { useContactAvatars } from "@/hooks/use-contact-avatars";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  eraseContactData,
   closeConversationWithBot,
   deleteMessage as deleteMessageRequest,
   editMessage as editMessageRequest,
@@ -57,6 +58,11 @@ export function useChat() {
   const [messages, setMessages] =
     useState<Message[]>([]);
   const forwardedMessagesRef = useRef<Map<number, Message[]>>(new Map());
+  const deletedContacts = useRef(new Set<number>());
+  const deletedThrough = useRef(new Map<number, number>());
+  const processedDeletions = useRef(new Set<string>());
+  const deletionRevision = useRef(0);
+  const contactRevisions = useRef(new Map<number, number>());
   const nextOptimisticIdRef = useRef(-1);
 
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
@@ -68,6 +74,36 @@ export function useChat() {
 
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const text = selectedContactId === undefined ? "" : drafts[selectedContactId] ?? "";
+
+  const invalidate = useCallback((id: number, entire: boolean, operationId?: string, lastDeletedId = 0) => {
+    if (operationId && processedDeletions.current.has(operationId)) return;
+    if (operationId) processedDeletions.current.add(operationId);
+    if (entire) deletedContacts.current.add(id);
+    const cutoff = Math.max(lastDeletedId, deletedThrough.current.get(id) ?? 0);
+    deletedThrough.current.set(id, cutoff);
+    deletionRevision.current++;
+    contactRevisions.current.set(id, deletionRevision.current);
+    forwardedMessagesRef.current.delete(id);
+    setDrafts(current => { const next = { ...current }; delete next[id]; return next; });
+    setContacts(current => {
+      if (entire) return current.filter(contact => contact.id !== id);
+      return current.map(contact => {
+        if (contact.id !== id || contact.messages?.some(message => message.id > cutoff)) return contact;
+        return { ...contact, messages: [], unreadCount: 0, assignedUserIds: [] };
+      });
+    });
+    if (selectedContactIdRef.current === id) {
+      selectedContactIdRef.current = null;
+      setSelectedContact(null);
+      setMessages([]);
+      setHasOlderMessages(false);
+    }
+  }, []);
+
+  async function eraseContact(id: number, entire: boolean, confirmation: string) {
+    const event = await eraseContactData(id, entire, confirmation);
+    invalidate(id, entire, event.operationId, event.lastDeletedId);
+  }
 
   function setText(value: string) {
     if (selectedContactId === undefined) return;
@@ -155,6 +191,7 @@ export function useChat() {
       message: Message;
       contact: Contact;
     }) {
+      if (deletedContacts.current.has(data.contact.id) || data.message.id <= (deletedThrough.current.get(data.contact.id) ?? 0)) return;
       console.log(
         "📩 Nova mensagem recebida pelo WebSocket:",
         data
@@ -431,6 +468,11 @@ export function useChat() {
     socket.on("contact_updated", handleContactUpdated);
     socket.on("contact_presence", handleContactPresence);
 
+    type Deletion = { contactId: number; operationId: string; lastDeletedId: number };
+    const contactDeleted = (event: Deletion) => invalidate(event.contactId, true, event.operationId, event.lastDeletedId);
+    const conversationDeleted = (event: Deletion) => invalidate(event.contactId, false, event.operationId, event.lastDeletedId);
+    socket.on("contact_deleted", contactDeleted);
+    socket.on("conversation_deleted", conversationDeleted);
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshing = false;
     async function refreshOpenConversation() {
@@ -441,20 +483,28 @@ export function useChat() {
         // Reconexões do Socket.IO não recuperam os eventos emitidos durante a
         // queda. Busca a sidebar para restaurar prévias/contadores e o histórico
         // da conversa ativa para recuperar todas as mensagens perdidas.
+        const revision = deletionRevision.current;
         const [updatedContacts, page] = await Promise.all([
-          getContacts(),
-          contactId ? getMessages(contactId) : Promise.resolve(null),
+          getContacts(true),
+          contactId ? getMessages(contactId).catch(() => null) : Promise.resolve(null),
         ]);
 
+        if (revision !== deletionRevision.current) return;
+        for (const contact of updatedContacts) {
+          if ((contact.lastDeletedId ?? 0) > (deletedThrough.current.get(contact.id) ?? 0)) {
+            invalidate(contact.id, false, undefined, contact.lastDeletedId);
+          }
+        }
+        if (contactId && !updatedContacts.some(c => c.id === contactId)) invalidate(contactId, true);
         setContacts((current) => {
           // Preserva mensagens otimistas/falhas locais enquanto aceita os
           // metadados e contadores atualizados do servidor.
           return updatedContacts.map((updated) => {
             const existing = current.find((contact) => contact.id === updated.id);
-            const localMessages = existing?.messages?.filter((message) =>
+            const localMessages = forwardedMessagesRef.current.has(updated.id) && existing?.messages?.filter((message) =>
               message.id < 0 || message.deliveryStatus === "sending" || message.deliveryStatus === "failed",
             );
-            return localMessages?.length
+            return localMessages && localMessages.length
               ? { ...updated, messages: [...(updated.messages ?? []), ...localMessages] }
               : updated;
           });
@@ -464,7 +514,7 @@ export function useChat() {
 
         setMessages((current) => {
           retainPendingMessages(contactId!, page.messages, current);
-          return mergeConversationPage(page.messages, current, forwardedMessagesRef.current.get(contactId!), true);
+          return mergeConversationPage(page.messages, current, forwardedMessagesRef.current.get(contactId!));
         });
         setHasOlderMessages(page.hasMore);
 
@@ -491,6 +541,8 @@ export function useChat() {
     // Remove o listener quando
     // o effect for recriado/desmontado.
     return () => {
+      socket.off("contact_deleted", contactDeleted);
+      socket.off("conversation_deleted", conversationDeleted);
       socket.off(
         "new_message",
         handleNewMessage
@@ -509,7 +561,7 @@ export function useChat() {
       window.removeEventListener("online", refreshOpenConversation);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [selectedContact]);
+  }, [selectedContact, invalidate]);
 
   useEffect(() => () => {
     for (const timeout of typingTimeoutsRef.current.values()) clearTimeout(timeout);
@@ -583,8 +635,9 @@ export function useChat() {
     async function loadContacts() {
       try {
         setContactsError(null);
-        const data =
-          await getContacts();
+        const revision = deletionRevision.current;
+        const data = await getContacts();
+        if (revision !== deletionRevision.current) return;
 
         if (active) {
           setContacts(data);
@@ -623,12 +676,13 @@ export function useChat() {
     }
 
     let active = true;
+    const revision = deletionRevision.current;
 
     getMessages(
       selectedContactId
     )
       .then((page) => {
-        if (active) {
+        if (active && revision === deletionRevision.current) {
           retainPendingMessages(selectedContactId, page.messages, []);
           setMessages(mergeConversationPage(page.messages, [], forwardedMessagesRef.current.get(selectedContactId)));
           setHasOlderMessages(page.hasMore);
@@ -644,7 +698,7 @@ export function useChat() {
       })
 
       .then((data) => {
-        if (active) {
+        if (active && revision === deletionRevision.current) {
           setContacts(data);
         }
       })
@@ -725,8 +779,9 @@ export function useChat() {
     loadingOlderRef.current = true;
     setLoadingOlderMessages(true);
     try {
+      const revision = contactRevisions.current.get(contact.id);
       const page = await getMessages(contact.id, firstMessageId);
-      if (selectedContactIdRef.current !== contact.id) return;
+      if (revision !== contactRevisions.current.get(contact.id) || selectedContactIdRef.current !== contact.id) return;
       setMessages((current) => {
         const existingIds = new Set(current.map((message) => message.id));
         return [...page.messages.filter((message) => !existingIds.has(message.id)), ...current];
@@ -745,6 +800,7 @@ export function useChat() {
     const contactId = selectedContactIdRef.current;
     if (!contactId || loadingOlderRef.current) return false;
 
+    const revision = contactRevisions.current.get(contactId);
     let loaded = messages;
     let more = hasOlderMessages;
     loadingOlderRef.current = true;
@@ -752,7 +808,7 @@ export function useChat() {
     try {
       while (more && loaded.length && !loaded.some((message) => message.id === messageId)) {
         const page = await getMessages(contactId, loaded[0].id);
-        if (selectedContactIdRef.current !== contactId) return false;
+        if (revision !== contactRevisions.current.get(contactId) || selectedContactIdRef.current !== contactId) return false;
         const existingIds = new Set(loaded.map((message) => message.id));
         loaded = [...page.messages.filter((message) => !existingIds.has(message.id)), ...loaded];
         more = page.hasMore;
@@ -791,7 +847,9 @@ export function useChat() {
   }
 
   async function loadSavedContacts(): Promise<Contact[]> {
+    const revision = deletionRevision.current;
     const updated = await getContacts();
+    if (revision !== deletionRevision.current) return loadSavedContacts();
     setContacts(updated);
     setSelectedContact((current) => current ? updated.find((contact) => contact.id === current.id) ?? current : null);
     return updated.filter((contact) => contact.isSaved && !contact.isGroup);
@@ -927,8 +985,10 @@ export function useChat() {
       return [updatedContact, ...current.filter((item) => item.id !== contact.id)];
     });
 
+    const revision = contactRevisions.current.get(contact.id);
     void postMessage(contact.id, content, optimisticMessage.clientId, options.private, options.replyToMessageId, options.includeSignature, options.mentionedUserIds)
       .then(({ message }) => {
+        if (contactRevisions.current.get(contact.id) !== revision) return;
         const confirmedMessage = { ...message, clientId: optimisticMessage.clientId };
         const replaceOptimistic = (items: Message[]) => {
           const withoutOptimistic = items.filter((item) => item.id !== optimisticId);
@@ -1021,8 +1081,10 @@ export function useChat() {
       return sendMediaRequest(target.id, file, undefined, undefined, false);
     };
 
+    const revision = contactRevisions.current.get(target.id);
     void sendForwardedMessage()
       .then(({ message }) => {
+        if (contactRevisions.current.get(target.id) !== revision) return;
         const sentMessage = { ...message, clientId: optimisticMessage.clientId, deliveryStatus: "sent" as const };
         const replaceOptimistic = (items: Message[]) => {
           const withoutOptimistic = items.filter((item) => item.id !== optimisticId);
@@ -1078,7 +1140,9 @@ export function useChat() {
     const contactId = selectedContact.id;
     setSending(true);
     try {
+      const revision = contactRevisions.current.get(contactId);
       const { message } = await postContact(contactId, sharedContactIds);
+      if (contactRevisions.current.get(contactId) !== revision) return;
       if (selectedContactIdRef.current === contactId) setMessages((current) => current.some((item) => item.externalId === message.externalId) ? current : [...current, message]);
       setContacts((current) => current.map((item) => item.id === contactId ? { ...item, messages: [message] } : item));
     } finally { setSending(false); }
@@ -1089,7 +1153,9 @@ export function useChat() {
     const contactId = selectedContact.id;
     setSending(true);
     try {
+      const revision = contactRevisions.current.get(contactId);
       const { message } = await postPoll(contactId, poll);
+      if (contactRevisions.current.get(contactId) !== revision) return;
       if (selectedContactIdRef.current === contactId) {
         setMessages((current) => current.some((item) => item.externalId === message.externalId) ? current : [...current, message]);
       }
@@ -1284,6 +1350,7 @@ export function useChat() {
     startContactConversation,
     archiveContact,
     pinContact,
+    eraseContact,
     renameContact,
     setContactAssignment,
     setContactPriority,

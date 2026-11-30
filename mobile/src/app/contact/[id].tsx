@@ -5,7 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar, Button, colors, ErrorNotice, Field, Icon, IconButton, ui } from '../../components/ui';
 import { MessageImage } from '../../components/message-image';
 import { ContactMediaBrowser } from '../../components/contact-media-browser';
+import { DeleteContactAction } from "../../components/delete-contact-action";
+import { connectRealtime } from "../../lib/realtime";
 import { ContactActions } from '../../components/contact-actions';
+import { ApiError } from '../../lib/api';
 import { useAccount } from '../../lib/session';
 import type { Company, Contact, MediaSummary } from '../../lib/types';
 
@@ -32,11 +35,20 @@ function ContactInfo({ id }: { id: number }) {
     if (!account) return;
     let active = true;
     if (!Number.isSafeInteger(id) || id <= 0) return;
-    void account.api.contact(id).then(value => { if (active) { setContact(value); setError(''); } }).catch(failure => { if (active) setError(failure.message || 'Não foi possível carregar o contato.'); });
+    void account.api.contact(id).then(value => { if (active) { setContact(value); setError(''); } }).catch(failure => { if (!active) return; if (failure instanceof ApiError && failure.status === 404) router.replace('/'); else setError(failure.message || 'Não foi possível carregar o contato.'); });
     void account.api.mediaSummary(id).then(value => { if (active) { setSummary(value); setMediaError(''); } }).catch(() => { if (active) setMediaError('Não foi possível carregar as mídias.'); });
     void account.api.companies().then(value => { if (active) { setCompanies(value.clients ?? []); setCompanyError(''); } }).catch(() => { if (active) setCompanyError('Não foi possível carregar os links e as empresas cadastradas.'); });
     return () => { active = false; };
   }, [account, id, reload]);
+
+  useEffect(() => {
+    if (!account) return;
+    const socket = connectRealtime(account.api);
+    socket.on('connect', () => setReload(value => value + 1));
+    socket.on('contact_deleted', ({ contactId }) => { if (contactId === id) router.replace('/'); });
+    socket.on('conversation_deleted', ({ contactId }) => { if (contactId === id) { setMediaOpen(false); setReload(value => value + 1); } });
+    return () => { socket.disconnect(); };
+  }, [account, id]);
 
   async function save() {
     if (!account || !contact || busy) return;
@@ -72,6 +84,7 @@ function ContactInfo({ id }: { id: number }) {
             </ScrollView>
             {!!companyError && <ErrorNotice message={companyError} />}
             <Text style={ui.muted}>Cargo</Text><Field accessibilityLabel="Cargo do contato" value={form.jobTitle} editable={!busy} maxLength={191} onChangeText={jobTitle => setForm(value => ({ ...value, jobTitle }))} />
+            <DeleteContactAction id={id} entire />
             <ErrorNotice message={error} /><Button label="Salvar contato" busy={busy} onPress={() => void save()} /><Button label="Cancelar" secondary disabled={busy} onPress={close} />
           </View> : <>
             <View style={styles.section}>

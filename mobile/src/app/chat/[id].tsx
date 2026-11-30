@@ -4,6 +4,8 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Button, colors, ErrorNotice, Field, IconButton, ui } from '../../components/ui';
 import { useAccount } from '../../lib/session';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiError } from '../../lib/api';
 import { connectRealtime } from '../../lib/realtime';
 import type { Contact, Message, UploadAttachment } from '../../lib/types';
 import { ChatMessage } from '../../components/chat-message';
@@ -51,6 +53,8 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
   const publicDraft = useDraft(draftScope);
   const privateDraft = useDraft(`${draftScope}:private`);
   const { text: draft, update: setDraft, ready: draftReady, error: draftError } = privateMode ? privateDraft : publicDraft;
+  const updatePublicDraft = publicDraft.update;
+  const updatePrivateDraft = privateDraft.update;
   const [recordingActive, setRecordingActive] = useState(false);
   const [rewriting, setRewriting] = useState(false);
   const [panel, setPanel] = useState<'actions' | 'poll' | null>(null);
@@ -86,6 +90,8 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
   const scrollAttempts = useRef(0);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadingOlder = useRef(false);
+  const revision = useRef(0);
+  const deletedThrough = useRef(0);
   const initialized = useRef(false);
   const sendLock = useRef(false);
   const list = useRef<FlatList<Message>>(null);
@@ -102,12 +108,14 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
     return () => { show.remove(); hide.remove(); };
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (replace = false) => {
     if (!account || !Number.isSafeInteger(contactId) || contactId <= 0) return;
     try {
+      const generation = revision.current;
       const page = await account.api.messages(contactId);
-      setMessages(current => mergeMessages(current, page.messages));
-      if (!initialized.current) { setCursor(page.nextCursor); historyCursor.current = page.nextCursor; initialized.current = true; setHistoryReady(true); }
+      if (generation !== revision.current) return;
+      setMessages(current => mergeMessages(replace ? [] : current, page.messages.filter(m => m.id > deletedThrough.current)));
+      if (replace || !initialized.current) { setCursor(page.nextCursor); historyCursor.current = page.nextCursor; initialized.current = true; setHistoryReady(true); }
       await account.api.markRead(contactId);
       setError('');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível carregar as mensagens.'); }
@@ -120,9 +128,30 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
     void account.api.contact(contactId).then(value => { if (active) setProfile(value); }).catch(() => {});
     void load();
     const socket = connectRealtime(account.api);
-    socket.on('connect', () => void load());
+    async function reconnect() {
+      if (!account) return;
+      try {
+        const profile = await account.api.contact(contactId);
+        if (!active) return;
+        const cutoff = profile.lastDeletedId ?? 0;
+        const stored = Number(await AsyncStorage.getItem(draftScope + ':deleted-through'));
+        if (!active) return;
+        if (cutoff > stored && cutoff > deletedThrough.current) {
+          revision.current++;
+          updatePublicDraft(''); updatePrivateDraft('');
+          await AsyncStorage.setItem(draftScope + ':deleted-through', String(cutoff));
+        }
+        deletedThrough.current = Math.max(cutoff, deletedThrough.current);
+        await load(true);
+      } catch (failure) {
+        if (active && failure instanceof ApiError && failure.status === 404) router.replace('/');
+      }
+    }
+    socket.on('connect', () => void reconnect());
+    socket.on('contact_deleted', ({ contactId: id }) => { if (id === contactId) router.replace('/'); });
+    socket.on('conversation_deleted', ({ contactId: id, lastDeletedId }) => { if (id === contactId) { deletedThrough.current = Math.max(deletedThrough.current, lastDeletedId); void AsyncStorage.setItem(draftScope + ':deleted-through', String(deletedThrough.current)).catch(() => {}); revision.current++; initialized.current = false; setMessages([]); updatePublicDraft(''); updatePrivateDraft(''); setAttachment(null); setReplyTo(null); setQuery(''); void load(); } });
     socket.on('new_message', (payload: { message: Message }) => {
-      if (payload?.message?.contactId !== contactId) return;
+      if (payload?.message?.contactId !== contactId || payload.message.id <= deletedThrough.current) return;
       setMessages(current => mergeMessages(current, [payload.message]));
       void account.api.markRead(contactId).catch(() => {});
     });
@@ -145,7 +174,7 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
       else socket.disconnect();
     });
     return () => { active = false; subscription.remove(); socket.disconnect(); };
-  }, [account, contactId, load]));
+  }, [account, contactId, draftScope, load, updatePublicDraft, updatePrivateDraft]));
 
   useFocusEffect(useCallback(() => {
     if (!panel) return;
@@ -161,7 +190,9 @@ function Chat({ contactId, name, photo, phone, isGroup, searching, draftScope }:
     loadingOlder.current = true;
     setLoading(true);
     try {
+      const generation = revision.current;
       const page = await account.api.messages(contactId, cursor);
+      if (generation !== revision.current) return;
       setMessages(current => mergeMessages(current, page.messages));
       setCursor(page.nextCursor); historyCursor.current = page.nextCursor; setError('');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível carregar o histórico.'); }

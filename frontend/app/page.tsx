@@ -229,6 +229,7 @@ function AuthenticatedHome({ session }: { session: NonNullable<ReturnType<typeof
           onSaveContact={chat.saveContact}
           onSaveSharedContact={openSharedContactForm}
           onMessageSharedContact={messageSharedContact}
+          onErase={chat.eraseContact}
           onRenameContact={chat.renameContact}
           onSetContactAssignment={chat.setContactAssignment}
           onSetContactPriority={chat.setContactPriority}

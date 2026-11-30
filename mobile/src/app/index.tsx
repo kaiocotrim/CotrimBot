@@ -77,7 +77,7 @@ export default function Conversations() {
     socket.on('connect', () => { setOnline(true); queueRefresh(); });
     socket.on('disconnect', () => setOnline(false));
     socket.on('connect_error', () => setOnline(false));
-    for (const event of ['new_message', 'contact_updated', 'message_read', 'message_deleted', 'message_edited', 'message_flags_updated', 'conversation_read']) socket.on(event, queueRefresh);
+    for (const event of ['conversation_deleted', 'contact_deleted', 'new_message', 'contact_updated', 'message_read', 'message_deleted', 'message_edited', 'message_flags_updated', 'conversation_read']) socket.on(event, queueRefresh);
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') { socket.connect(); void refresh(); }
       else socket.disconnect();

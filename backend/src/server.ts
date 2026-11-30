@@ -1,15 +1,16 @@
+import { predatesDeletion, retryMediaCleanup } from "./services/contact-deletion.service.js";
 import "./config/env.js";
 import express from "express";
 import cors from "cors";
 import { createServer } from "http";
 import { Server } from "socket.io";
 import path from "path";
-import { toNodeHandler, fromNodeHeaders } from "better-auth/node";
+import { toNodeHandler } from "better-auth/node";
 
 import { setSocketServer } from "./lib/socket.js";
 import { prisma } from "./lib/prisma.js";
 import { auth } from "./lib/auth.js";
-import { requireAuth } from "./middlewares/auth.middleware.js";
+import { registerSocketSessions, requireAuth } from "./middlewares/auth.middleware.js";
 import { getAllGroups } from "./services/evolution.service.js";
 import { userRoom } from "./services/notification.service.js";
 import { processInBatches } from "./utils/batch.js";
@@ -91,25 +92,19 @@ export const io = new Server(httpServer, {
 });
 
 // Identifica o usuário pelo cookie de sessão para entregar notificações só a ele.
-io.use(async (socket, next) => {
-  try {
-    const session = await auth.api.getSession({
-      headers: fromNodeHeaders(socket.handshake.headers),
-    });
-    if (session) {
-      socket.data.userId = session.user.id;
-      socket.data.userName = session.user.name;
-      socket.data.userImage = session.user.image ?? null;
-    }
-  } catch (error) {
-    console.error("Erro ao autenticar o WebSocket:", error);
-  }
-  next();
-});
+registerSocketSessions(io);
 
 // Disponibiliza essa instância do Socket.IO
 // para controllers e services da aplicação.
 setSocketServer(io);
+let cleaningMedia = false;
+setInterval(async () => {
+  if (cleaningMedia) return;
+  cleaningMedia = true;
+  try { await retryMediaCleanup(); }
+  catch (error) { console.error("Falha ao limpar mídias excluídas", error); }
+  finally { cleaningMedia = false; }
+}, 60000).unref();
 const registerContactTyping = createContactTypingPresence(io, async (id) => Boolean(
   await prisma.contact.findUnique({ where: { id }, select: { id: true } }),
 ));
@@ -165,7 +160,7 @@ io.on("connection", (socket) => {
 // Aponta para a pasta exportada pelo Next.js.
 const nextBuildPath = process.env.NODE_ENV === "production"
   ? "/app/frontend/out"
-  : path.join(__dirname, "../../../frontend/out");
+  : path.join(import.meta.dirname, "../../../frontend/out");
 
 // O export estático do Next gera login.html; atende as duas formas da URL.
 // app.get(/^\/login\/?$/, (_req, res) => {
@@ -195,8 +190,9 @@ httpServer.listen(port, () => {
 
   void getAllGroups()
     .then(async (groups) => {
-      await processInBatches(groups, (group) => {
+      await processInBatches(groups, async (group) => {
         if (!group.id?.endsWith("@g.us")) return Promise.resolve();
+        if (await predatesDeletion(group.id, 0, true)) return;
         return prisma.contact.upsert({
           where: { phone: group.id },
           update: { name: group.subject?.trim() || "Grupo do WhatsApp", isGroup: true, ...(group.pictureUrl ? { profilePictureUrl: group.pictureUrl } : {}) },

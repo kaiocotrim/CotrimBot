@@ -15,12 +15,16 @@ services:
     #ports:
       #- "${APP_PORT}:${APP_PORT}"
 
+    volumes:
+      - deletion_state:/var/lib/cotrimbot/deletions
+
     env_file:
       - .env
 
     # Dentro deste Compose, o backend acessa a Evolution pela rede interna.
     # Fora do Docker, o .env usa o endereço publicado em EVOLUTION_PORT.
     environment:
+      DELETION_STATE_DIR: /var/lib/cotrimbot/deletions
       TRANSCRIPTION_SERVICE_URL: http://transcription:5000
       RESENCE_DEBUG: "${PRESENCE_DEBUG:-false}"
       # Remove DATABASE_URL, DATABASE_HOST, DATABASE_PORT, EVOLUTION_API_URL
@@ -38,4 +42,5 @@ services:
       - whisper_models:/root/.cache/huggingface
 
 volumes:
+  deletion_state:
   whisper_models:

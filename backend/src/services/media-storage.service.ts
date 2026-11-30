@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
 
 // Variáveis: S3_BUCKET, AWS_REGION, S3_ENDPOINT (opcional), S3_FORCE_PATH_STYLE (opcional)
@@ -46,4 +46,9 @@ export async function readStoredMedia(media: { storageKey: string | null; data: 
   if (media.storageKey) return downloadMediaObject(media.storageKey);
   if (media.data) return Buffer.from(media.data);
   throw new Error("Mídia sem conteúdo armazenado");
+}
+
+export async function deleteMediaObject(key: string) {
+  const { bucket } = storageConfig();
+  await s3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }

@@ -1,3 +1,4 @@
+import { DeleteContactAction } from "./delete-contact-action";
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -76,6 +77,7 @@ export function ContactActions({ contact, onChange }: { contact: Contact; onChan
     <View style={styles.section}><Text style={ui.muted}>Status</Text><Text style={styles.status}>{contact.archived ? 'Arquivado' : 'Ativo'}</Text></View>
     <ErrorNotice message={error} />
     {!contact.isGroup && <Button label={pending === 'close' ? 'Encerrando chamado...' : 'Encerrar chamado'} style={styles.action} secondary busy={pending === 'close'} disabled={!!pending} onPress={() => Alert.alert('Encerrar chamado?', 'A pesquisa de satisfação será enviada ao contato e os responsáveis serão removidos.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Encerrar chamado', onPress: () => void change('close') }])} />}
+    <DeleteContactAction id={contact.id} />
     <View style={{ marginTop: 8 }}><Button label="Localizar mensagem nesta conversa" style={styles.action} secondary disabled={!!pending} onPress={() => router.dismissTo({ pathname: '/chat/[id]', params: { id: String(contact.id), name: contact.name, phone: contact.phone, photo: contact.profilePictureUrl ?? '', group: contact.isGroup ? '1' : '0', search: '1' } })} /></View>
   </View>;
 }

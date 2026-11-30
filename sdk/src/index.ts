@@ -30,6 +30,8 @@ export class CotrimBotApiError extends Error {
   }
 }
 
+export interface ContactDeletion { contactId: number; operationId: string; lastDeletedId: number }
+
 export interface Contact {
   id: number;
   name: string;
@@ -306,7 +308,8 @@ export class CotrimBotClient {
       setPinned: (id, pinned) => this.json(`/contacts/${encode(id)}/pinned`, "PATCH", { pinned }),
       setAssignment: (id, assignedUserIds) => this.json(`/contacts/${encode(id)}/assignment`, "PATCH", { assignedUserIds }),
       setPriority: (id, priority) => this.json(`/contacts/${encode(id)}/priority`, "PATCH", { priority }),
-      delete: (id) => this.json(`/contacts/${encode(id)}`, "DELETE"),
+      delete: (id, confirmation) => this.json(`/contacts/${encode(id)}`, "DELETE", { confirmation }),
+      deleteConversation: (id, confirmation) => this.json(`/contacts/${encode(id)}/messages`, "DELETE", { confirmation }),
     };
 
     this.messages = {
@@ -503,7 +506,8 @@ export class CotrimBotClient {
     setPinned(id: number, pinned: boolean): Promise<unknown>;
     setAssignment(id: number, assignedUserIds: string[]): Promise<unknown>;
     setPriority(id: number, priority: Contact["priority"]): Promise<unknown>;
-    delete(id: number): Promise<void>;
+    delete(id: number, confirmation: string): Promise<ContactDeletion>;
+    deleteConversation(id: number, confirmation: string): Promise<ContactDeletion>;
   };
   readonly messages: {
     mediaLibrary(query?: Query): Promise<unknown>;

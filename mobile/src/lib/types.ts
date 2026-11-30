@@ -28,6 +28,7 @@ export type Message = {
 };
 
 export type Contact = {
+  lastDeletedId?: number;
   id: number;
   name: string;
   phone: string;

@@ -4,6 +4,7 @@ import {
   createContact,
   checkContactPhone,
   deleteContact,
+  deleteConversation,
   getContactAvatar,
   getContactAssignees,
   getContactById,
@@ -50,4 +51,5 @@ contactRouter.patch("/contacts/:id/assignment", setContactAssignment);
 contactRouter.patch("/contacts/:id/priority", setContactPriority);
 
 // DELETE /contacts/:id - Exclui um contato especifico pelo ID
+contactRouter.delete("/contacts/:id/messages", deleteConversation);
 contactRouter.delete("/contacts/:id", deleteContact);

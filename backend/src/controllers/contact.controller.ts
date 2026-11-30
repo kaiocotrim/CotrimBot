@@ -1,3 +1,4 @@
+import { eraseContactData, lastDeletedMessage } from "../services/contact-deletion.service.js";
 import type { Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
@@ -84,6 +85,12 @@ export async function getContacts(req: Request, res: Response) {
       return dateB - dateA;
     });
 
+  if (req.query.includeDeletionState === "1") {
+    const contacts = await Promise.all(result.map(async contact => ({
+      ...contact, lastDeletedId: await lastDeletedMessage(contact.phone, contact.id),
+    })));
+    return res.json(contacts);
+  }
   return res.json(result);
 }
 
@@ -124,7 +131,7 @@ export async function getContactById(req: Request, res: Response) {
   }
 
   const { assignments, ...result } = contact;
-  res.json({ ...result, name: contactDisplayName(result), assignedUserIds: assignments.map((assignment) => assignment.userId) });
+  res.json({ ...result, lastDeletedId: await lastDeletedMessage(result.phone, result.id), name: contactDisplayName(result), assignedUserIds: assignments.map((assignment) => assignment.userId) });
 }
 
 // GET /contacts/:id/avatar - Busca a foto do contato na Evolution API
@@ -602,20 +609,24 @@ export async function setContactPriority(req: Request, res: Response) {
 }
 
 // DELETE /contacts/:id - Exclui um contato especifico pelo ID
-export async function deleteContact(req: Request, res: Response) {
-  const id = Number(req.params.id);
-
-  const contact = await prisma.contact.findUnique({
-    where: { id },
-  });
-
-  if (!contact) {
-    return res.status(404).json({ message: "Contato não encontrado" });
-  }
-
-  await prisma.contact.delete({
-    where: { id },
-  });
-
-  res.status(204).send();
+function deletionHandler(entire: boolean) {
+  return async (req: Request, res: Response) => {
+    if (!req.user) return res.sendStatus(401);
+    const id = Number(req.params.id);
+    if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || req.body?.confirmation !== "excluir")
+      return res.status(400).json({ error: "Informe um contato válido e digite excluir para confirmar." });
+    const requestedOrg = req.get("x-organization-id")?.trim();
+    if (requestedOrg && (req.activeOrganizationId && req.activeOrganizationId !== requestedOrg ||
+        !await prisma.member.findUnique({ where: { organizationId_userId: { organizationId: requestedOrg, userId: req.user.id } }, select: { id: true } }))) {
+      return res.status(403).json({ error: "Organização fora do escopo da sessão." });
+    }
+    const result = await eraseContactData(id, entire, req.activeOrganizationId ?? requestedOrg ?? null);
+    if (result === "sending") return res.status(409).json({ error: "Há um envio agendado em andamento. Tente novamente após o envio." });
+    if (result === "missing") return res.sendStatus(404);
+    if (result === "conflict") return res.status(409).json({ error: "Exclusão interrompida. Verifique a organização e a instância WhatsApp." });
+    getSocketServer().to("authenticated-attendants").emit(entire ? "contact_deleted" : "conversation_deleted", result);
+    return res.json(result);
+  };
 }
+export const deleteContact = deletionHandler(true);
+export const deleteConversation = deletionHandler(false);
