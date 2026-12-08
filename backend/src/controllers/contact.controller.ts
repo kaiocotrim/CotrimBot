@@ -500,21 +500,55 @@ async function configuredBotMember(organizationId?: string) {
   return memberId?.trim() || null;
 }
 
+async function takeoverBotContext(req: Request, contactId: number) {
+  const userId = req.user?.id;
+  if (!userId) return null;
+  const assignments = await prisma.contactAssignment.findMany({ where: { contactId }, select: { userId: true } });
+  if (!assignments.length) return null;
+  const assignedUserIds = new Set(assignments.map(assignment => assignment.userId));
+  const selectedOrganizationId = await resolveRequestOrganizationId(prisma, req);
+  const memberships = await prisma.member.findMany({
+    where: { userId },
+    select: { organizationId: true },
+  });
+  const instance = process.env.EVOLUTION_INSTANCE?.trim();
+  const binding = instance
+    ? await prisma.botInstance.findUnique({ where: { instance }, select: { organizationId: true, activeBotId: true } })
+    : null;
+  const matches: { organizationId: string; botMemberId: string; botId: string; publishedRevision: number }[] = [];
+  for (const membership of memberships) {
+    const organizationId = membership.organizationId;
+    const botMemberId = await configuredBotMember(organizationId);
+    if (!botMemberId || !assignedUserIds.has(botMemberId)) continue;
+    const bot = await prisma.bot.findFirst({
+      where: {
+        organizationId,
+        ...(binding?.organizationId === organizationId && binding.activeBotId ? { id: binding.activeBotId } : {}),
+        published: { path: "$.assignedUserId", equals: botMemberId },
+      },
+      orderBy: [{ publishedRevision: "desc" }, { id: "asc" }],
+      select: { id: true, publishedRevision: true },
+    });
+    if (bot) matches.push({ organizationId, botMemberId, botId: bot.id, publishedRevision: bot.publishedRevision });
+  }
+  if (selectedOrganizationId) {
+    const selectedMatch = matches.find(match => match.organizationId === selectedOrganizationId);
+    if (selectedMatch) return selectedMatch;
+  }
+  return matches.length === 1 ? matches[0]! : null;
+}
+
 export async function getHumanTakeoverAvailability(req: Request, res: Response) {
   const contactId = Number(req.params.id);
   if (!Number.isInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Conversa inválida" });
-  const organizationId = await resolveRequestOrganizationId(prisma, req);
-  const memberId = await configuredBotMember(organizationId ?? undefined);
   const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { isGroup: true } });
   if (!contact) return res.status(404).json({ message: "Conversa não encontrada" });
-  const instance = process.env.EVOLUTION_INSTANCE?.trim();
-  const binding = instance ? await prisma.botInstance.findUnique({ where: { instance }, select: { organizationId: true, activeBotId: true } }) : null;
-  if (!memberId || !organizationId || !binding?.activeBotId || binding.organizationId !== organizationId || contact.isGroup) {
-    return res.json({ available: false });
-  }
+  if (contact.isGroup) return res.json({ available: false });
+  const context = await takeoverBotContext(req, contactId);
+  if (!context) return res.json({ available: false });
   const [assignment, humanSession] = await Promise.all([
-    prisma.contactAssignment.findUnique({ where: { contactId_userId: { contactId, userId: memberId } }, select: { userId: true, assignedAt: true } }),
-    prisma.botSession.findFirst({ where: { contactId, status: "HUMAN_ACTIVE", bot: { organizationId } }, select: { updatedAt: true } }),
+    prisma.contactAssignment.findUnique({ where: { contactId_userId: { contactId, userId: context.botMemberId } }, select: { userId: true, assignedAt: true } }),
+    prisma.botSession.findFirst({ where: { contactId, status: "HUMAN_ACTIVE", bot: { organizationId: context.organizationId } }, select: { updatedAt: true } }),
   ]);
   return res.json({ available: Boolean(assignment && (!humanSession || assignment.assignedAt > humanSession.updatedAt)) });
 }
@@ -522,28 +556,24 @@ export async function getHumanTakeoverAvailability(req: Request, res: Response) 
 export async function startHumanTakeover(req: Request, res: Response) {
   const contactId = Number(req.params.id);
   const userId = req.user?.id;
-  const organizationId = await resolveRequestOrganizationId(prisma, req);
-  if (!Number.isInteger(contactId) || contactId <= 0 || !userId || !organizationId) return res.status(400).json({ message: "Conversa inválida" });
-  const member = await prisma.member.findUnique({ where: { organizationId_userId: { organizationId, userId } }, select: { id: true } });
-  if (!member) return res.status(403).json({ message: "Você não pertence a esta empresa" });
-  const botMemberId = await configuredBotMember(organizationId);
+  if (!Number.isInteger(contactId) || contactId <= 0 || !userId) return res.status(400).json({ message: "Conversa inválida" });
+  const context = await takeoverBotContext(req, contactId);
+  if (!context) return res.status(409).json({ message: "Este atendimento não está atribuído ao bot desta empresa" });
   const instance = process.env.EVOLUTION_INSTANCE?.trim();
-  if (!botMemberId || !instance) return res.status(409).json({ message: "Bot não está configurado" });
-  const binding = await prisma.botInstance.findUnique({ where: { instance }, select: { organizationId: true, activeBotId: true } });
-  if (binding?.organizationId !== organizationId || !binding.activeBotId) return res.status(409).json({ message: "Bot não está ativo nesta empresa" });
+  if (!instance) return res.status(409).json({ message: "Instância do WhatsApp não configurada" });
   const updated = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM Contact WHERE id = ${contactId} FOR UPDATE`;
     const contact = await tx.contact.findUnique({ where: { id: contactId }, include: { assignments: true } });
-    const bot = await tx.bot.findUnique({ where: { id: binding.activeBotId! }, select: { published: true, publishedRevision: true } });
-    const humanSession = await tx.botSession.findFirst({ where: { contactId, status: "HUMAN_ACTIVE" }, select: { updatedAt: true } });
-    const botAssignment = contact?.assignments.find(assignment => assignment.userId === botMemberId);
+    const bot = await tx.bot.findUnique({ where: { id: context.botId }, select: { published: true, publishedRevision: true } });
+    const humanSession = await tx.botSession.findFirst({ where: { contactId, status: "HUMAN_ACTIVE", bot: { organizationId: context.organizationId } }, select: { updatedAt: true } });
+    const botAssignment = contact?.assignments.find(assignment => assignment.userId === context.botMemberId);
     if (!contact || contact.isGroup || !botAssignment || (humanSession && botAssignment.assignedAt <= humanSession.updatedAt)
-      || !bot || (bot.published as { assignedUserId?: string } | null)?.assignedUserId !== botMemberId) return null;
+      || !bot || (bot.published as { assignedUserId?: string } | null)?.assignedUserId !== context.botMemberId) return null;
     await tx.contactAssignment.deleteMany({ where: { contactId } });
     await tx.contactAssignment.create({ data: { contactId, userId } });
     await tx.botSession.upsert({
       where: { instance_contactId: { instance, contactId } },
-      create: { instance, contactId, botId: binding.activeBotId!, revision: bot.publishedRevision, state: {}, status: "HUMAN_ACTIVE" },
+      create: { instance, contactId, botId: context.botId, revision: bot.publishedRevision, state: {}, status: "HUMAN_ACTIVE" },
       update: { status: "HUMAN_ACTIVE" },
     });
     const updatedContact = await tx.contact.findUniqueOrThrow({ where: { id: contactId }, include: { assignments: true } });
