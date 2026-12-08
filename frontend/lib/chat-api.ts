@@ -90,6 +90,17 @@ export async function setContactAssignment(contactId: number, assignedUserIds: s
   return parseResponse<Contact>(response, "Não foi possível alterar o responsável pela conversa");
 }
 
+export async function getHumanTakeoverAvailability(contactId: number): Promise<boolean> {
+  const response = await fetch(`${API_URL}/contacts/${contactId}/human-takeover`, { credentials: "include", cache: "no-store" });
+  const result = await parseResponse<{ available: boolean }>(response, "Não foi possível consultar o atendimento");
+  return result.available;
+}
+
+export async function startHumanTakeover(contactId: number): Promise<Contact> {
+  const response = await fetch(`${API_URL}/contacts/${contactId}/human-takeover`, { method: "POST", credentials: "include" });
+  return parseResponse<Contact>(response, "Não foi possível iniciar o atendimento humano");
+}
+
 export async function setContactPriority(contactId: number, priority: NonNullable<Contact["priority"]>): Promise<Contact> {
   const response = await fetch(`${API_URL}/contacts/${contactId}/priority`, {
     method: "PATCH",

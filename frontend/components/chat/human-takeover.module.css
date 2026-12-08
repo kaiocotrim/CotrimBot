@@ -1,0 +1,12 @@
+.pulse {
+  animation: takeoverPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes takeoverPulse {
+  0%, 100% { box-shadow: 0 4px 22px rgba(251, 191, 36, .2); }
+  50% { box-shadow: 0 4px 28px rgba(251, 191, 36, .55), 0 0 0 5px rgba(251, 191, 36, .09); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse { animation: none; }
+}

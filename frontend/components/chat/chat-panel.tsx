@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Pin, Search, Send, Star, Trash2, X } from "lucide-react";
+import { HandHelping, Pin, Search, Send, Star, Trash2, UserRoundCheck, X } from "lucide-react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Avatar } from "@/components/chat/avatar";
 import { ChatHeader, SidebarMenuButton } from "@/components/chat/chat-header";
@@ -13,7 +13,8 @@ import { ParticipantInfoPanel, type ParticipantProfile } from "@/components/chat
 import { MessageComposer, type MessageComposerHandle } from "@/components/chat/message-composer";
 import { MessageList } from "@/components/chat/message-list";
 import { useContactTeamTyping } from "@/hooks/use-contact-team-typing";
-import { getFavoriteMessages, type GroupParticipant } from "@/lib/chat-api";
+import { getFavoriteMessages, getHumanTakeoverAvailability, startHumanTakeover, type GroupParticipant } from "@/lib/chat-api";
+import takeoverStyles from "./human-takeover.module.css";
 import { captureConversation } from "@/lib/capture-screenshot";
 import type { Contact, ContactPresence, Message, Poll } from "@/types/chat";
 
@@ -109,6 +110,47 @@ export function ChatPanel({
   const { typingLabel, typingMembers, sendTyping } = useContactTeamTyping(contact?.id, userId);
   const [conversationPanel, setConversationPanel] = useState<HTMLElement | null>(null);
   const composerRef = useRef<MessageComposerHandle>(null);
+  const [takeoverAvailable, setTakeoverAvailable] = useState(false);
+  const [takeoverBusy, setTakeoverBusy] = useState(false);
+  const [takeoverSuccessId, setTakeoverSuccessId] = useState<number | null>(null);
+  const [takeoverError, setTakeoverError] = useState<string | null>(null);
+  const assignmentKey = contact?.assignedUserIds?.join(",") ?? "";
+  useEffect(() => {
+    let active = true;
+    setTakeoverAvailable(false);
+    setTakeoverError(null);
+    if (!contact || contact.isGroup) return () => { active = false; };
+    const contactId = contact.id;
+    const checkAvailability = () => {
+      void getHumanTakeoverAvailability(contactId).then(available => {
+        if (active) setTakeoverAvailable(available);
+      }).catch(() => { if (active) setTakeoverAvailable(false); });
+    };
+    checkAvailability();
+    const interval = window.setInterval(checkAvailability, 5000);
+    window.addEventListener("focus", checkAvailability);
+    return () => { active = false; window.clearInterval(interval); window.removeEventListener("focus", checkAvailability); };
+  }, [contact?.id, contact?.isGroup, assignmentKey]);
+  useEffect(() => {
+    if (takeoverSuccessId === null) return;
+    const timeout = window.setTimeout(() => setTakeoverSuccessId(null), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [takeoverSuccessId]);
+  async function takeOverConversation() {
+    if (!contact || takeoverBusy) return;
+    setTakeoverBusy(true);
+    setTakeoverError(null);
+    try {
+      await startHumanTakeover(contact.id);
+      setTakeoverAvailable(false);
+      setTakeoverSuccessId(contact.id);
+    } catch (error) {
+      setTakeoverAvailable(false);
+      setTakeoverError(error instanceof Error ? error.message : "Não foi possível iniciar o atendimento humano");
+    } finally {
+      setTakeoverBusy(false);
+    }
+  }
   const printGenerationRef = useRef(0);
   const [printRange, setPrintRange] = useState<{ contactId: number; startId: number | null; endId: number | null } | null>(null);
   const [printBusy, setPrintBusy] = useState(false);
@@ -516,6 +558,31 @@ export function ChatPanel({
             }}
           />
           </div>
+          <AnimatePresence>
+            {(takeoverAvailable || takeoverSuccessId === contact.id) && <motion.button
+              key={`human-takeover-${contact.id}`}
+              layout="size"
+              type="button"
+              disabled={takeoverBusy || takeoverSuccessId === contact.id}
+              onClick={() => void takeOverConversation()}
+              initial={{ opacity: 0, scale: 0.88, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.88, y: 8 }}
+              transition={{ type: "spring", stiffness: 360, damping: 25 }}
+              className={`absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-amber-200/70 bg-amber-300 px-5 py-2 text-sm font-semibold text-zinc-950 shadow-[0_4px_22px_rgba(251,191,36,0.2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 ${takeoverSuccessId === contact.id ? "" : takeoverStyles.pulse}`}
+              style={{ bottom: "calc(var(--chat-composer-height, 100px) + 8px)" }}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span key={takeoverSuccessId === contact.id ? "success" : "ready"} className="flex items-center gap-2" initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.18 }}>
+                  <motion.span animate={takeoverBusy ? { rotate: [-12, 12, 0], scale: [1, 1.2, 1] } : { rotate: 0, scale: 1 }} transition={{ duration: 0.35 }}>
+                    {takeoverSuccessId === contact.id ? <UserRoundCheck size={18} aria-hidden="true" /> : <HandHelping size={18} aria-hidden="true" />}
+                  </motion.span>
+                  {takeoverSuccessId === contact.id ? "Você assumiu o controle dessa conversa" : takeoverBusy ? "Iniciando atendimento..." : "Iniciar atendimento humano"}
+                </motion.span>
+              </AnimatePresence>
+            </motion.button>}
+          </AnimatePresence>
+          {takeoverError && <p role="alert" className="absolute left-1/2 z-30 w-max max-w-[90%] -translate-x-1/2 rounded-lg bg-zinc-900 px-3 py-1 text-center text-xs text-red-300" style={{ bottom: "calc(var(--chat-composer-height, 100px) + 54px)" }}>{takeoverError}</p>}
           <MessageComposer
             ref={composerRef}
             key={userId}

@@ -14,6 +14,8 @@ import {
   setContactArchived,
   setContactPinned,
   setContactAssignment,
+  getHumanTakeoverAvailability,
+  startHumanTakeover,
   setContactSaved,
   setContactPriority,
   subscribeContactPresence,
@@ -36,6 +38,8 @@ contactRouter.post("/contacts/:id/presence-subscription", subscribeContactPresen
 
 // GET /contacts/:id - Retorna um contato especifico pelo ID
 contactRouter.get("/contacts/:id", getContactById);
+contactRouter.get("/contacts/:id/human-takeover", getHumanTakeoverAvailability);
+contactRouter.post("/contacts/:id/human-takeover", startHumanTakeover);
 
 // POST /contacts - Cria um novo contato
 contactRouter.post("/contacts", createContact);
