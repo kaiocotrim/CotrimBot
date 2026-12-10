@@ -525,16 +525,46 @@ export async function transcribeMessage(
   }
 
   try {
-    // Busca o áudio original através da Evolution.
-    const media = await getMediaMessage(
-      message.externalId
-    );
+    const cachedMedia = await prisma.messageMedia.findUnique({
+      where: { messageId: message.id },
+    });
+
+    let audio: { base64: string; mimetype: string; fileName: string | null };
+
+    if (cachedMedia && (cachedMedia.storageKey || cachedMedia.data)) {
+      // Usa a cópia salva no S3 quando ela existe.
+      const buffer = await readStoredMedia(cachedMedia);
+      audio = {
+        base64: buffer.toString("base64"),
+        mimetype: cachedMedia.mimetype,
+        fileName: cachedMedia.fileName,
+      };
+    } else {
+      // Sem cópia local, busca o áudio original na Evolution.
+      const media = await getMediaMessage(message.externalId);
+      audio = { base64: media.base64, mimetype: media.mimetype, fileName: media.fileName ?? null };
+
+      try {
+        const storageKey = await uploadMediaObject(Buffer.from(media.base64, "base64"), media.mimetype);
+        await prisma.messageMedia.create({
+          data: {
+            messageId: message.id,
+            storageKey,
+            data: null,
+            mimetype: media.mimetype,
+            fileName: media.fileName ?? null,
+          },
+        });
+      } catch (cacheError) {
+        console.error("Não foi possível guardar o áudio no S3:", cacheError);
+      }
+    }
 
     // Envia o áudio para o serviço Whisper.
     const transcription = await transcribeAudio({
-      base64: media.base64,
-      mimetype: media.mimetype,
-      fileName: media.fileName,
+      base64: audio.base64,
+      mimetype: audio.mimetype,
+      fileName: audio.fileName ?? undefined,
     });
 
     return res.status(200).json({
