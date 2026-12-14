@@ -129,6 +129,7 @@ organizationRouter.get("/organizations/:organizationId/workspace", async (reques
           displayName: true,
           signature: true,
           signatureEnabled: true,
+          whatsappQrAccess: true,
           user: { select: { id: true, name: true, email: true, image: true } },
           groupMemberships: {
             select: { group: { select: { id: true, name: true, permissions: { select: { permission: true } } } } },
@@ -467,7 +468,9 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
   const jobTitle = readString(input.jobTitle ?? "", 100);
   const signature = readString(input.signature ?? "", 255);
   const signatureEnabled = input.signatureEnabled;
+  const whatsappQrAccess = input.whatsappQrAccess;
   if (displayName === null || jobTitle === null || signature === null || typeof signatureEnabled !== "boolean"
+    || (whatsappQrAccess !== undefined && typeof whatsappQrAccess !== "boolean")
     || /[\r\n*]/.test(signature)) {
     response.status(400).json({ error: "Confira os campos de nome, cargo e assinatura." });
     return;
@@ -476,7 +479,7 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
   try {
     const [requester, target] = await Promise.all([
       findMembership(organizationId, userId),
-      prisma.member.findFirst({ where: { id: memberId, organizationId }, select: { id: true, userId: true, role: true, displayName: true, jobTitle: true, signature: true, signatureEnabled: true } }),
+      prisma.member.findFirst({ where: { id: memberId, organizationId }, select: { id: true, userId: true, role: true, displayName: true, jobTitle: true, signature: true, signatureEnabled: true, whatsappQrAccess: true } }),
     ]);
     if (!requester || !target) {
       response.status(404).json({ error: "Usuário da empresa não encontrado." });
@@ -498,6 +501,10 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
       response.status(403).json({ error: "Somente administradores podem configurar assinaturas." });
       return;
     }
+    if (whatsappQrAccess !== undefined && whatsappQrAccess !== target.whatsappQrAccess && !canManageCompany(requester)) {
+      response.status(403).json({ error: "Somente administradores podem liberar o QR Code do WhatsApp." });
+      return;
+    }
 
     await prisma.member.update({
       where: { id: memberId, organizationId },
@@ -506,8 +513,12 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
         jobTitle: jobTitle || null,
         signature: signature || null,
         signatureEnabled: signature ? signatureEnabled : false,
+        ...(whatsappQrAccess !== undefined && canManageCompany(requester) ? { whatsappQrAccess } : {}),
       },
     });
+    if (whatsappQrAccess !== undefined && whatsappQrAccess !== target.whatsappQrAccess) {
+      console.info("WhatsApp QR access updated", { organizationId, actorUserId: userId, targetUserId: target.userId, enabled: whatsappQrAccess });
+    }
     response.json({ success: true });
   } catch (error) {
     console.error("Falha ao atualizar perfil do usuário:", error);

@@ -624,7 +624,7 @@ export function TeamManagement({ currentUserId, currentUserName, currentUserEmai
         </Dialog.Portal>
       </Dialog.Root>}
       {groupDialogOpen && <CompanyGroupDialog organizationId={organization.id} group={selectedGroup} members={members} open onOpenChange={setGroupDialogOpen} onSaved={loadOrganization} />}
-      {memberDialogOpen && selectedMember && <CompanyMemberDialog organizationId={organization.id} member={selectedMember} open onOpenChange={setMemberDialogOpen} onSaved={loadOrganization} canEditAvatar canEdit={selectedMember.userId === currentUserId || Boolean(canEditMembers && (selectedMember.role !== "owner" || currentMembership?.role === "owner"))} canEditSignature={Boolean(canManage && (selectedMember.role !== "owner" || currentMembership?.role === "owner"))} />}
+      {memberDialogOpen && selectedMember && <CompanyMemberDialog organizationId={organization.id} member={selectedMember} open onOpenChange={setMemberDialogOpen} onSaved={loadOrganization} canEditAvatar canEdit={selectedMember.userId === currentUserId || Boolean(canEditMembers && (selectedMember.role !== "owner" || currentMembership?.role === "owner"))} canEditSignature={Boolean(canManage && (selectedMember.role !== "owner" || currentMembership?.role === "owner"))} canEditWhatsAppAccess={Boolean(canManage && (selectedMember.role !== "owner" || currentMembership?.role === "owner"))} />}
     </div>
   );
 }

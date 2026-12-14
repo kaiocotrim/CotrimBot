@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { Request, Response } from "express";
+import { canAccessWhatsAppQr } from "../services/whatsapp-access.service.js";
 import {
   DEFAULT_CALL_REJECTION_MESSAGE,
   EvolutionSettingsError,
@@ -36,6 +37,11 @@ function requireAdminRole(request: Request, response: Response) {
   return true;
 }
 
+evolutionRouter.get("/evolution/access", async (request, response) => {
+  const qrAccess = await canAccessWhatsAppQr(request);
+  response.json({ qrAccess, canDisconnect: request.user?.role === "admin" });
+});
+
 function respondToSettingsError(response: Response, error: unknown) {
   if (!(error instanceof EvolutionSettingsError)) {
     console.error("Falha inesperada ao configurar chamadas da Evolution.");
@@ -62,7 +68,7 @@ function respondToSettingsError(response: Response, error: unknown) {
 }
 
 evolutionRouter.get("/evolution/connection", async (request, response) => {
-  if (!requireAdminRole(request, response)) return;
+  if (!await canAccessWhatsAppQr(request)) return response.status(403).json({ message: "Acesso ao WhatsApp não autorizado." });
   try {
     const result = await getWhatsAppConnectionState();
     const state = findString(result.data, ["state", "status"]) ?? "unknown";
@@ -74,7 +80,7 @@ evolutionRouter.get("/evolution/connection", async (request, response) => {
 });
 
 evolutionRouter.get("/evolution/qrcode", async (request, response) => {
-  if (!requireAdminRole(request, response)) return;
+  if (!await canAccessWhatsAppQr(request)) return response.status(403).json({ message: "Acesso ao QR Code não autorizado." });
   try {
     const result = await getWhatsAppQrCode();
     const rawQrCode = findString(result.data, ["base64", "qrcode"]);

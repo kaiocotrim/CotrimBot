@@ -57,6 +57,7 @@ export type OrganizationMember = {
   displayName?: string | null;
   signature?: string | null;
   signatureEnabled: boolean;
+  whatsappQrAccess: boolean;
   user: { id: string; name: string; email: string; image?: string | null };
   groups: { id: string; name: string }[];
   effectivePermissions: PermissionKey[];
@@ -93,4 +94,5 @@ export type MemberProfileInput = {
   jobTitle: string;
   signature: string;
   signatureEnabled: boolean;
+  whatsappQrAccess?: boolean;
 };

@@ -380,6 +380,7 @@ model Member {
   displayName                      String?
   signature                        String?                           @db.VarChar(255)
   signatureEnabled                 Boolean                           @default(false)
+  whatsappQrAccess                 Boolean                           @default(false)
   updatedAt                        DateTime                          @updatedAt
   internalConversationParticipants InternalConversationParticipant[]
   organization                     Organization                      @relation(fields: [organizationId], references: [id], onDelete: Cascade)

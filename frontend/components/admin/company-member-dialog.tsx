@@ -14,12 +14,13 @@ const inputClass = "mt-2 min-h-10 w-full border-0 border-b border-white/10 bg-tr
 const MotionDialogBackdrop = motion.create(Dialog.Backdrop);
 const MotionDialogPopup = motion.create(Dialog.Popup);
 
-export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSignature, canEditAvatar, open, onOpenChange, onSaved }: {
+export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSignature, canEditAvatar, canEditWhatsAppAccess, open, onOpenChange, onSaved }: {
   organizationId: string;
   member: OrganizationMember | null;
   canEdit: boolean;
   canEditSignature: boolean;
   canEditAvatar: boolean;
+  canEditWhatsAppAccess: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void>;
@@ -29,6 +30,7 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
   const [jobTitle, setJobTitle] = useState(member?.jobTitle ?? "");
   const [signature, setSignature] = useState(member?.signature ?? "");
   const [signatureEnabled, setSignatureEnabled] = useState(member?.signatureEnabled ?? false);
+  const [whatsappQrAccess, setWhatsappQrAccess] = useState(member?.whatsappQrAccess ?? false);
   const [saving, setSaving] = useState(false);
   const [avatar, setAvatar] = useState(member?.user.image ?? null);
   const [savedAvatar, setSavedAvatar] = useState(member?.user.image ?? null);
@@ -41,7 +43,7 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!member || (!canEdit && !canEditSignature && !canEditAvatar) || saving || processingAvatar) return;
+    if (!member || (!canEdit && !canEditSignature && !canEditAvatar && !canEditWhatsAppAccess) || saving || processingAvatar) return;
     setSaving(true);
     setError(null);
     try {
@@ -55,8 +57,9 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
         setSavedAvatar(avatar);
       }
       if (displayName.trim() !== (member.displayName ?? "") || jobTitle.trim() !== (member.jobTitle ?? "")
-        || signature.trim() !== (member.signature ?? "") || signatureEnabled !== member.signatureEnabled) {
-        await updateCompanyMemberProfile(organizationId, member.id, { displayName: displayName.trim(), jobTitle: jobTitle.trim(), signature: signature.trim(), signatureEnabled });
+        || signature.trim() !== (member.signature ?? "") || signatureEnabled !== member.signatureEnabled
+        || (canEditWhatsAppAccess && whatsappQrAccess !== member.whatsappQrAccess)) {
+        await updateCompanyMemberProfile(organizationId, member.id, { displayName: displayName.trim(), jobTitle: jobTitle.trim(), signature: signature.trim(), signatureEnabled, ...(canEditWhatsAppAccess ? { whatsappQrAccess } : {}) });
       }
       await onSaved();
       onOpenChange(false);
@@ -95,6 +98,7 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
             </div>
             {canEditAvatar && <p className="mt-3 text-xs text-zinc-500">JPG, PNG ou WebP de até 5 MB. Salve as alterações para atualizar a foto deste membro no sistema.</p>}
           </section>
+
           <section className="border-b border-white/[0.07] pb-8">
             <h3 className="text-sm font-semibold">Informações</h3>
             <div className="mt-4 grid gap-5 sm:grid-cols-2">
@@ -102,6 +106,16 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
               <label className="text-xs text-zinc-400">Cargo / função<input disabled={!canEdit} maxLength={100} value={jobTitle} onChange={(event) => setJobTitle(event.target.value)} className={inputClass} /></label>
             </div>
             <p className="mt-5 text-xs text-zinc-600">Grupos <span className="ml-2 text-zinc-400">{member.groups.length ? member.groups.map((group) => group.name).join(" · ") : "Nenhum"}</span></p>
+          </section>
+
+          <section className="border-b border-white/[0.07] pb-8">
+            <h3 className="text-sm font-semibold">Acesso ao QR Code do WhatsApp</h3>
+            <p className="mt-1 text-xs text-zinc-500">Permite consultar a conexão e usar o QR Code para conectar o WhatsApp.</p>
+            <label className="mt-5 flex items-center justify-between gap-4 py-2">
+              <span className="text-sm text-zinc-300">Permitir acesso ao QR Code</span>
+              <input type="checkbox" disabled={!canEditWhatsAppAccess || saving} className="peer sr-only" checked={whatsappQrAccess} onChange={(event) => setWhatsappQrAccess(event.target.checked)} />
+              <span className="relative h-5 w-9 shrink-0 rounded-full bg-zinc-800 peer-checked:bg-zinc-100 peer-disabled:opacity-50 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-zinc-500 after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-black" />
+            </label>
           </section>
 
           <section className="border-b border-white/[0.07] pb-8">
@@ -126,7 +140,7 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
 
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           </div>
-          <footer className="flex shrink-0 justify-end gap-3 border-t border-white/[0.07] px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"><Dialog.Close className="px-3 py-2 text-sm text-zinc-500 hover:text-white">Fechar</Dialog.Close>{(canEdit || canEditSignature || canEditAvatar) && <button type="submit" disabled={saving || processingAvatar} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-black hover:bg-zinc-200 disabled:opacity-50">{saving ? "Salvando…" : "Salvar alterações"}</button>}</footer>
+          <footer className="flex shrink-0 justify-end gap-3 border-t border-white/[0.07] px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"><Dialog.Close className="px-3 py-2 text-sm text-zinc-500 hover:text-white">Fechar</Dialog.Close>{(canEdit || canEditSignature || canEditAvatar || canEditWhatsAppAccess) && <button type="submit" disabled={saving || processingAvatar} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-black hover:bg-zinc-200 disabled:opacity-50">{saving ? "Salvando…" : "Salvar alterações"}</button>}</footer>
         </form>
       </MotionDialogPopup>
     </Dialog.Portal>

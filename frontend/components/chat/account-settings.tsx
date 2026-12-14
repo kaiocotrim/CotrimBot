@@ -122,6 +122,16 @@ function SettingsContent({ user, open, onOpenChange }: { user: SettingsUser; ope
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const [section, setSection] = useState<Section>("account");
+  const [whatsAppQrAccess, setWhatsAppQrAccess] = useState(user.role === "admin");
+  useEffect(() => {
+    if (user.role === "admin") return;
+    const controller = new AbortController();
+    void fetch(`${API_URL}/evolution/access`, { credentials: "include", cache: "no-store", signal: controller.signal })
+      .then(async (response) => response.ok ? await response.json() as { qrAccess?: boolean } : null)
+      .then((access) => { if (!controller.signal.aborted) setWhatsAppQrAccess(access?.qrAccess === true); })
+      .catch(() => { if (!controller.signal.aborted) setWhatsAppQrAccess(false); });
+    return () => controller.abort();
+  }, [user.role]);
   const [mobileDetail, setMobileDetail] = useState(false);
   const historyToken = useId();
   const historyDepth = useRef(0);
@@ -171,7 +181,7 @@ function SettingsContent({ user, open, onOpenChange }: { user: SettingsUser; ope
   const nameChanged = name.trim() !== savedName;
   const avatarChanged = avatar !== savedAvatar;
   const accountChanged = nameChanged || avatarChanged;
-  const availableSections = user.role === "admin"
+  const availableSections = whatsAppQrAccess
     ? sections
     : sections.filter((item) => item.value !== "whatsapp");
 
@@ -406,9 +416,9 @@ function SettingsContent({ user, open, onOpenChange }: { user: SettingsUser; ope
             </section>
           </MotionPanel>
 
-          {user.role === "admin" && (
+          {whatsAppQrAccess && (
             <MotionPanel initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={reduceMotion ? { duration: 0 } : settingsSpring} value="whatsapp" className={styles.panel}>
-              <EvolutionConnectionSettings />
+              <EvolutionConnectionSettings canDisconnect={user.role === "admin"} />
             </MotionPanel>
           )}
 

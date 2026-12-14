@@ -35,18 +35,25 @@ test("mobile settings display category content and support browser back", async 
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     const errors = [];
+    let qrAccess = false;
     page.on("pageerror", error => errors.push(error.message));
-    await page.route("http://settings.test/**", route => route.request().url().includes("/api/")
-      ? route.fulfill({ json: { clients: [] } })
-      : route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }));
+    await page.route("http://settings.test/**", route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === "/api/evolution/access") return route.fulfill({ json: { qrAccess, canDisconnect: false } });
+      if (pathname === "/api/evolution/connection") return route.fulfill({ json: { instance: "teste", state: "open", connected: true } });
+      if (pathname.startsWith("/api/")) return route.fulfill({ json: { clients: [] } });
+      return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
+    });
     await page.goto("http://settings.test/");
     await page.addStyleTag({ content: globalCss.css });
     for (const file of bundle.outputFiles.filter(file => file.path.endsWith(".css"))) await page.addStyleTag({ content: file.text });
     await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
     await page.getByRole("button", { name: "Abrir" }).click();
+    await expect(page.getByRole("tab", { name: "WhatsApp" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Cliente" }).click();
     const clientButton = page.getByRole("button", { name: "Cadastre seu primeiro cliente" });
     await expect(clientButton).toBeVisible();
+    await expect.poll(async () => Math.round((await page.getByRole("dialog").first().boundingBox()).x)).toBe(0);
     if (process.env.SETTINGS_SCREENSHOT_PATH) await page.screenshot({ path: process.env.SETTINGS_SCREENSHOT_PATH });
     const hit = await clientButton.evaluate(element => {
       const bounds = element.getBoundingClientRect();
@@ -62,6 +69,14 @@ test("mobile settings display category content and support browser back", async 
     await expect(page.getByRole("tab", { name: "Cliente" })).toBeVisible();
     await page.getByRole("tab", { name: "Tema" }).click();
     await expect(page.getByRole("heading", { name: "Aparência" })).toBeVisible();
+    await page.goBack();
+    await page.goBack();
+    qrAccess = true;
+    await page.getByRole("button", { name: "Abrir" }).click();
+    await expect(page.getByRole("tab", { name: "WhatsApp" })).toBeVisible();
+    await page.getByRole("tab", { name: "WhatsApp" }).click();
+    await expect(page.getByText("WhatsApp conectado")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Encerrar conexão" })).toHaveCount(0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

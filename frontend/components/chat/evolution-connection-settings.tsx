@@ -17,7 +17,7 @@ async function readJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export function EvolutionConnectionSettings() {
+export function EvolutionConnectionSettings({ canDisconnect = false }: { canDisconnect?: boolean }) {
   const [connection, setConnection] = useState<ConnectionInfo | null>(null);
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
@@ -100,7 +100,7 @@ export function EvolutionConnectionSettings() {
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-white"><CheckCircle2 size={23} /></span>
             <div className="min-w-0"><h3 className="text-lg font-semibold text-white">WhatsApp conectado</h3><p className="mt-1 text-sm text-zinc-400">A instância <strong className="font-medium text-zinc-200">{connection.instance}</strong> está pronta para enviar e receber mensagens.</p></div>
           </div>
-          <button type="button" disabled={disconnecting} onClick={() => void disconnect()} className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-zinc-200 disabled:opacity-50 sm:ml-auto sm:self-center"><LogOut size={15} />{disconnecting ? "Encerrando..." : "Encerrar conexão"}</button>
+          {canDisconnect && <button type="button" disabled={disconnecting} onClick={() => void disconnect()} className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-zinc-200 disabled:opacity-50 sm:ml-auto sm:self-center"><LogOut size={15} />{disconnecting ? "Encerrando..." : "Encerrar conexão"}</button>}
         </div>
         {error && <p role="alert" className="mt-4 text-sm text-red-400">{error}</p>}
       </section>
