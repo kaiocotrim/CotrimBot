@@ -109,10 +109,10 @@ export function CompanyMemberDialog({ organizationId, member, canEdit, canEditSi
           </section>
 
           <section className="border-b border-white/[0.07] pb-8">
-            <h3 className="text-sm font-semibold">Acesso ao QR Code do WhatsApp</h3>
-            <p className="mt-1 text-xs text-zinc-500">Permite consultar a conexão e usar o QR Code para conectar o WhatsApp.</p>
+            <h3 className="text-sm font-semibold">Gerenciar conexão do WhatsApp</h3>
+            <p className="mt-1 text-xs text-zinc-500">Permite consultar, conectar pelo QR Code e encerrar a conexão para todos os usuários.</p>
             <label className="mt-5 flex items-center justify-between gap-4 py-2">
-              <span className="text-sm text-zinc-300">Permitir acesso ao QR Code</span>
+              <span className="text-sm text-zinc-300">Permitir gerenciar a conexão</span>
               <input type="checkbox" disabled={!canEditWhatsAppAccess || saving} className="peer sr-only" checked={whatsappQrAccess} onChange={(event) => setWhatsappQrAccess(event.target.checked)} />
               <span className="relative h-5 w-9 shrink-0 rounded-full bg-zinc-800 peer-checked:bg-zinc-100 peer-disabled:opacity-50 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-zinc-500 after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-black" />
             </label>

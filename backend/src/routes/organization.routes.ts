@@ -502,7 +502,7 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
       return;
     }
     if (whatsappQrAccess !== undefined && whatsappQrAccess !== target.whatsappQrAccess && !canManageCompany(requester)) {
-      response.status(403).json({ error: "Somente administradores podem liberar o QR Code do WhatsApp." });
+      response.status(403).json({ error: "Somente administradores podem liberar o gerenciamento da conexão do WhatsApp." });
       return;
     }
 
@@ -517,7 +517,7 @@ organizationRouter.patch("/organizations/:organizationId/members/:memberId/profi
       },
     });
     if (whatsappQrAccess !== undefined && whatsappQrAccess !== target.whatsappQrAccess) {
-      console.info("WhatsApp QR access updated", { organizationId, actorUserId: userId, targetUserId: target.userId, enabled: whatsappQrAccess });
+      console.info("WhatsApp connection access updated", { organizationId, actorUserId: userId, targetUserId: target.userId, enabled: whatsappQrAccess });
     }
     response.json({ success: true });
   } catch (error) {

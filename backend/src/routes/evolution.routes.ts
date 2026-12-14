@@ -29,17 +29,9 @@ function findString(value: unknown, keys: string[]): string | null {
   return null;
 }
 
-function requireAdminRole(request: Request, response: Response) {
-  if (request.user?.role !== "admin") {
-    response.status(403).json({ message: "Apenas administradores podem configurar o WhatsApp." });
-    return false;
-  }
-  return true;
-}
-
 evolutionRouter.get("/evolution/access", async (request, response) => {
   const qrAccess = await canAccessWhatsAppQr(request);
-  response.json({ qrAccess, canDisconnect: request.user?.role === "admin" });
+  response.json({ qrAccess, canDisconnect: qrAccess });
 });
 
 function respondToSettingsError(response: Response, error: unknown) {
@@ -80,7 +72,7 @@ evolutionRouter.get("/evolution/connection", async (request, response) => {
 });
 
 evolutionRouter.get("/evolution/qrcode", async (request, response) => {
-  if (!await canAccessWhatsAppQr(request)) return response.status(403).json({ message: "Acesso ao QR Code não autorizado." });
+  if (!await canAccessWhatsAppQr(request)) return response.status(403).json({ message: "Acesso ao WhatsApp não autorizado." });
   try {
     const result = await getWhatsAppQrCode();
     const rawQrCode = findString(result.data, ["base64", "qrcode"]);
@@ -96,7 +88,7 @@ evolutionRouter.get("/evolution/qrcode", async (request, response) => {
 });
 
 evolutionRouter.delete("/evolution/connection", async (request, response) => {
-  if (!requireAdminRole(request, response)) return;
+  if (!await canAccessWhatsAppQr(request)) return response.status(403).json({ message: "Acesso ao WhatsApp não autorizado." });
   try {
     await logoutWhatsAppInstance();
     response.json({ disconnected: true });

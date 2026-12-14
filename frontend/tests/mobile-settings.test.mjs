@@ -39,7 +39,7 @@ test("mobile settings display category content and support browser back", async 
     page.on("pageerror", error => errors.push(error.message));
     await page.route("http://settings.test/**", route => {
       const pathname = new URL(route.request().url()).pathname;
-      if (pathname === "/api/evolution/access") return route.fulfill({ json: { qrAccess, canDisconnect: false } });
+      if (pathname === "/api/evolution/access") return route.fulfill({ json: { qrAccess, canDisconnect: qrAccess } });
       if (pathname === "/api/evolution/connection") return route.fulfill({ json: { instance: "teste", state: "open", connected: true } });
       if (pathname.startsWith("/api/")) return route.fulfill({ json: { clients: [] } });
       return route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
@@ -76,7 +76,7 @@ test("mobile settings display category content and support browser back", async 
     await expect(page.getByRole("tab", { name: "WhatsApp" })).toBeVisible();
     await page.getByRole("tab", { name: "WhatsApp" }).click();
     await expect(page.getByText("WhatsApp conectado")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Encerrar conexão" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Encerrar conexão" })).toBeVisible();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
