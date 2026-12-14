@@ -4,11 +4,11 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Select } from "@base-ui/react/select";
 import { Tabs } from "@base-ui/react/tabs";
 import { AppleLogo, GoogleLogo } from "@phosphor-icons/react";
-import { BadgeCheck, Bell, Bot, Building2, Camera, Check, ChevronDown, ContactRound, Keyboard, KeyRound, Laptop, Link2, Megaphone, Palette, PhoneOff, Plus, QrCode, Search, Star, Trash2, UserRound, Volume2, X } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Bell, Bot, Building2, Camera, Check, ChevronDown, ContactRound, Keyboard, KeyRound, Laptop, Link2, Megaphone, Palette, PhoneOff, Plus, QrCode, Search, Star, Trash2, UserRound, Volume2, X } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SuccessConfetti } from "@/components/chat/success-confetti";
 import { EvolutionConnectionSettings } from "@/components/chat/evolution-connection-settings";
 import { EvolutionCallSettings } from "@/components/chat/evolution-call-settings";
@@ -66,39 +66,96 @@ const settingsSpring = { type: "spring", stiffness: 380, damping: 34, mass: 0.8 
 
 type Section = typeof sections[number]["value"];
 
-export function AccountSettings({ user, children, onOpen }: {
+export function AccountSettings({ user, open, onOpenChange }: {
   user: SettingsUser;
-  children: ReactNode;
-  onOpen: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const popupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !window.matchMedia("(max-width: 1023px)").matches) return;
+    const popup = popupRef.current;
+    const viewport = window.visualViewport;
+    if (!popup || !viewport) return;
+    const syncViewport = () => {
+      const editing = document.activeElement?.matches("input, textarea, select, [contenteditable='true']");
+      const keyboardOpen = editing && window.innerHeight - viewport.height > 100;
+      popup.style.top = keyboardOpen ? `${viewport.offsetTop}px` : "";
+      popup.style.height = keyboardOpen ? `${viewport.height}px` : "";
+      popup.dataset.keyboardOpen = String(Boolean(keyboardOpen));
+    };
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    document.addEventListener("focusin", syncViewport);
+    document.addEventListener("focusout", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+      document.removeEventListener("focusin", syncViewport);
+      document.removeEventListener("focusout", syncViewport);
+      popup.style.top = "";
+      popup.style.height = "";
+      delete popup.dataset.keyboardOpen;
+    };
+  }, [open]);
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && window.history.state?.cotrimbotSettings) {
+      window.history.go(window.history.state.view === "detail" ? -2 : -1);
+    }
+    onOpenChange(nextOpen);
+  }
   return (
-    <Dialog.Root open={open} onOpenChange={(nextOpen) => {
-      setOpen(nextOpen);
-      if (nextOpen) onOpen();
-    }}>
-      <Dialog.Trigger
-        aria-label={`Abrir configurações de ${user.name || "usuário"}`}
-        title="Configurações da conta"
-        className={styles.avatarTrigger}
-      >
-        {children}
-      </Dialog.Trigger>
+    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className={styles.backdrop} />
-        <Dialog.Popup className={styles.dialog}>
-          <SettingsContent key={user.id} user={user} />
+        <Dialog.Popup ref={popupRef} className={styles.dialog}>
+          <SettingsContent key={user.id} user={user} open={open} onOpenChange={onOpenChange} />
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function SettingsContent({ user }: { user: SettingsUser }) {
+function SettingsContent({ user, open, onOpenChange }: { user: SettingsUser; open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const [section, setSection] = useState<Section>("account");
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const historyToken = useId();
+  const historyDepth = useRef(0);
+  useEffect(() => {
+    if (!open || !window.matchMedia("(max-width: 1023px)").matches) return;
+    if (historyDepth.current === 0) {
+      historyDepth.current = 1;
+      setMobileDetail(false);
+      window.history.pushState({ ...window.history.state, cotrimbotSettings: historyToken, view: "list" }, "");
+    }
+    const onPopState = (event: PopStateEvent) => {
+      if (event.state?.cotrimbotSettings === historyToken) {
+        historyDepth.current = event.state.view === "detail" ? 2 : 1;
+        setMobileDetail(event.state.view === "detail");
+      } else {
+        historyDepth.current = 0;
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [open, onOpenChange, historyToken]);
+
+  function closeSettings() {
+    const depth = historyDepth.current;
+    historyDepth.current = 0;
+    if (depth) window.history.go(-depth);
+    onOpenChange(false);
+  }
+
+  function backToCategories() {
+    if (historyDepth.current === 2) window.history.back();
+    else setMobileDetail(false);
+  }
   const [name, setName] = useState(user.name);
   const [savedName, setSavedName] = useState(user.name);
   const [avatar, setAvatar] = useState<string | null>(user.image ?? null);
@@ -128,6 +185,13 @@ function SettingsContent({ user }: { user: SettingsUser }) {
       return;
     }
     setSection(value);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      setMobileDetail(true);
+      if (historyDepth.current === 1) {
+        window.history.pushState({ ...window.history.state, cotrimbotSettings: historyToken, view: "detail" }, "");
+        historyDepth.current = 2;
+      }
+    }
     scrollRef.current?.scrollTo({ top: 0 });
   }
 
@@ -184,9 +248,9 @@ function SettingsContent({ user }: { user: SettingsUser }) {
   }
 
   return (
-    <Tabs.Root value={section} onValueChange={(value) => changeSection(value as Section)} orientation="vertical" className={styles.layout}>
+    <Tabs.Root value={section} onValueChange={(value) => changeSection(value as Section)} orientation="vertical" className={styles.layout} data-mobile-detail={mobileDetail}>
       <aside className={styles.sidebar}>
-        <Dialog.Title className={styles.title}>Configurações</Dialog.Title>
+        <div className={styles.mobileListHeader}><Dialog.Title className={styles.title}>Configurações</Dialog.Title><button type="button" aria-label="Fechar configurações" onClick={closeSettings} className={styles.closeButton}><X size={24} strokeWidth={1.8} /></button></div>
         <LayoutGroup>
         <Tabs.List aria-label="Seções de configurações" className={styles.navigation}>
           {availableSections.map(({ value, label, icon: Icon }) => (
@@ -209,10 +273,12 @@ function SettingsContent({ user }: { user: SettingsUser }) {
 
       <div className={styles.main}>
         <header className={styles.header}>
+          <button type="button" aria-label="Voltar para configurações" onClick={backToCategories} className={styles.mobileBackButton}><ArrowLeft size={22} strokeWidth={1.8} aria-hidden="true" /></button>
+          <h2 className={styles.mobileSectionTitle}>{availableSections.find((item) => item.value === section)?.label}</h2>
           {section !== "client" && section !== "csat" && <h2 className={styles.title}>{availableSections.find((item) => item.value === section)?.label}</h2>}
-          <Dialog.Close aria-label="Fechar configurações" title="Fechar" className={styles.closeButton}>
+          <button type="button" aria-label="Fechar configurações" title="Fechar" onClick={closeSettings} className={styles.closeButton}>
             <X size={24} strokeWidth={1.8} aria-hidden="true" />
-          </Dialog.Close>
+          </button>
         </header>
 
         <div ref={scrollRef} className={styles.scrollArea}>

@@ -5,9 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Archive, Bell, Building2, CalendarDays, ContactRound, MessagesSquare, UserRound, UserRoundCheck, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { AccountSettings } from "@/components/chat/account-settings";
 import { CalendarModal } from "@/components/chat/calendar-modal";
 import { MediaLibrary } from "@/components/chat/media-library";
+import settingsStyles from "@/components/chat/account-settings.module.css";
 
 export type ChatRailSection = "notifications" | "conversations" | "contacts" | "groups" | "mine" | "archived";
 
@@ -140,7 +140,7 @@ export function ChatNavigationRail({
       <div className="mt-auto flex flex-col items-center gap-2 pb-1">
         <MediaLibrary />
         {user && (
-          <AccountSettings user={user} onOpen={onOpenSettings}>
+          <button type="button" onClick={onOpenSettings} aria-haspopup="dialog" aria-label={`Abrir configurações de ${user.name || "usuário"}`} title="Configurações da conta" className={settingsStyles.avatarTrigger}>
             <span aria-hidden="true" className="flex size-9 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-zinc-700 text-zinc-200">
               {user.image && user.image !== failedAvatarUrl ? (
                 // A foto da conta pode vir de um provedor externo.
@@ -148,7 +148,7 @@ export function ChatNavigationRail({
                 <img src={user.image} alt="" className="size-full object-cover" onError={() => setFailedAvatarUrl(user.image ?? null)} />
               ) : <UserRound className="size-4" strokeWidth={1.8} />}
             </span>
-          </AccountSettings>
+          </button>
         )}
       </div>
       <AnimatePresence>

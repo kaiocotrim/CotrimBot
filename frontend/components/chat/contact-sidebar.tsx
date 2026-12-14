@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from "framer-motion";
-import { Archive, ArchiveRestore, ArrowLeft, Bell, Building2, Camera, ChevronDown, Copy, MessageCircle, Mic, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Phone, Search, Sticker, UserRound, UserRoundPlus, Video, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Bell, Building2, Camera, ChevronDown, Copy, MessageCircle, Mic, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Phone, Search, Settings, Sticker, UserRound, UserRoundPlus, Video, X } from "lucide-react";
 import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js/min";
 import Image from "next/image";
 import { Avatar } from "@/components/chat/avatar";
 import { ChatNavigationRail, type ChatRailSection } from "@/components/chat/chat-navigation-rail";
+import { AccountSettings } from "@/components/chat/account-settings";
 import { CountryCodePicker } from "@/components/chat/country-code-picker";
 import { MessageText } from "@/components/chat/message-text";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
@@ -106,6 +107,18 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("mine");
   const [showArchived, setShowArchived] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsReturnFocus = useRef<HTMLElement | null>(null);
+  function openSettings() {
+    settingsReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelPreviewHold();
+    closePreview();
+    setSettingsOpen(true);
+  }
+  const changeSettingsOpen = useCallback((open: boolean) => {
+    setSettingsOpen(open);
+    if (!open) window.requestAnimationFrame(() => settingsReturnFocus.current?.focus());
+  }, []);
   const [companyBrand, setCompanyBrand] = useState<{ name: string; logo: string | null } | null>(null);
   const [showSavedContacts, setShowSavedContacts] = useState(false);
   const savedContacts = useMemo(() => contacts.filter(contact => contact.isSaved && !contact.isGroup), [contacts]);
@@ -673,7 +686,7 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
             company={companyBrand}
             user={session?.user}
             onNavigate={navigateFromRail}
-            onOpenSettings={() => { cancelPreviewHold(); closePreview(); }}
+            onOpenSettings={openSettings}
           />
         </motion.div>
       )}
@@ -683,6 +696,7 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
   // Desktop: barra fixa ao lado do chat. Mobile/tablet: tela completa de conversas.
   const renderShell = (content: ReactNode) => (
     <>
+      {session?.user && <AccountSettings user={session.user} open={settingsOpen} onOpenChange={changeSettingsOpen} />}
       <div
         ref={drawerRef}
         id="chat-sidebar"
@@ -1122,6 +1136,17 @@ export function ContactSidebar({ newContactFormRef, userId, contacts, drafts = {
                   </span>
                 )}
               </motion.button>
+              {session?.user && <motion.button
+                type="button"
+                aria-label="Abrir configurações"
+                aria-haspopup="dialog"
+                aria-expanded={settingsOpen}
+                onClick={openSettings}
+                whileTap={reduceMotion ? undefined : { scale: 0.9 }}
+                className="flex size-11 items-center justify-center rounded-full bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white/50 lg:hidden"
+              >
+                <Settings aria-hidden="true" className="size-5" strokeWidth={1.8} />
+              </motion.button>}
               <motion.button
                 type="button"
                 aria-label="Nova conversa"
